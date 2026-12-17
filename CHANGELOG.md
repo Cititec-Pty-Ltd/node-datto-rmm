@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Security
+
+- Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).
+
 ### Fixed
 
 - A 429 is no longer retried. Datto RMM blocks the source IP with a 403 (about 5 minutes) when requests continue after a 429, and the client used to retry up to three times.
