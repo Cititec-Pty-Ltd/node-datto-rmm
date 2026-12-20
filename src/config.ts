@@ -73,6 +73,13 @@ export const DEFAULT_RATE_LIMIT_CONFIG: RateLimitConfig = {
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /**
+ * Longest timeout Node's timers handle (2^31 - 1 ms, about 24.8 days). AbortSignal.timeout()
+ * throws a RangeError for a fraction or a value above 2^32 - 1, and a value above this overflows
+ * to about 1 ms.
+ */
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
  * Configuration for the Datto RMM client
  */
 export interface DattoRmmConfig {
@@ -92,7 +99,7 @@ export interface DattoRmmConfig {
    * Longest a single HTTP request (API call or token request) may take, in
    * milliseconds, including reading the response body (default: 30000).
    * A request that takes longer fails with DattoRmmTimeoutError and is not
-   * retried. Must be a positive, finite number.
+   * retried. Must be a whole number from 1 to 2147483647 (MAX_TIMEOUT_MS).
    */
   timeoutMs?: number;
 }
@@ -125,8 +132,8 @@ export function resolveConfig(config: DattoRmmConfig): ResolvedConfig {
   }
 
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new Error('timeoutMs must be a positive number of milliseconds');
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new Error(`timeoutMs must be a whole number of milliseconds from 1 to ${MAX_TIMEOUT_MS}`);
   }
 
   return {
