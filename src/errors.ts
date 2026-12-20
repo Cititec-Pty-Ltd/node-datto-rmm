@@ -84,6 +84,33 @@ export class DattoRmmForbiddenError extends DattoRmmError {
 }
 
 /**
+ * Request timeout: no complete response within the configured timeout.
+ *
+ * Never retried. For a request that changes something (POST, PUT, DELETE)
+ * the outcome is unknown: Datto RMM may have received the request and acted
+ * on it, so check there before sending it again.
+ */
+export class DattoRmmTimeoutError extends DattoRmmError {
+  /** The timeout that elapsed, in milliseconds */
+  readonly timeoutMs: number;
+
+  constructor(message: string, timeoutMs: number) {
+    super(message, 0);
+    this.name = 'DattoRmmTimeoutError';
+    this.timeoutMs = timeoutMs;
+    Object.setPrototypeOf(this, DattoRmmTimeoutError.prototype);
+  }
+}
+
+/**
+ * True when an error is the rejection of a fetch (or of reading its body)
+ * whose AbortSignal.timeout() fired.
+ */
+export function isTimeoutAbort(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'TimeoutError';
+}
+
+/**
  * Server error (500+)
  */
 export class DattoRmmServerError extends DattoRmmError {

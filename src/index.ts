@@ -8,7 +8,7 @@ export { DattoRmmClient } from './client.js';
 
 // Configuration
 export type { DattoRmmConfig, Platform, TimestampFormat, RateLimitConfig } from './config.js';
-export { PLATFORM_URLS, DEFAULT_RATE_LIMIT_CONFIG } from './config.js';
+export { PLATFORM_URLS, DEFAULT_RATE_LIMIT_CONFIG, DEFAULT_TIMEOUT_MS } from './config.js';
 
 // Error classes
 export {
@@ -19,6 +19,7 @@ export {
   DattoRmmIpBlockedError,
   DattoRmmForbiddenError,
   DattoRmmServerError,
+  DattoRmmTimeoutError,
 } from './errors.js';
 
 // Types

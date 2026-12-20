@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Security
+
+- Requests now time out. Every `fetch` (API calls and the token request) carries `AbortSignal.timeout`, 30 s by default and configurable with the new `timeoutMs` client option. A timed-out API call throws the new `DattoRmmTimeoutError` and is never retried; for a write the message says the outcome is unknown. A timed-out token request throws `DattoRmmAuthenticationError`.
+- A pagination URL (`pageDetails.nextPageUrl`) is only followed on the configured API origin. Any other URL is refused with a `DattoRmmError` before a request is made, so the bearer token is never sent to another host. A plain-http URL for the same host is followed over https.
+
 ### Fixed
 
 - A 429 is no longer retried. Datto RMM blocks the source IP with a 403 (about 5 minutes) when requests continue after a 429, and the client used to retry up to three times.

@@ -2,8 +2,8 @@
  * OAuth 2.0 token management for Datto RMM API
  */
 
-import type { ResolvedConfig } from './config.js';
-import { DattoRmmAuthenticationError } from './errors.js';
+import { DEFAULT_TIMEOUT_MS, type ResolvedConfig } from './config.js';
+import { DattoRmmAuthenticationError, isTimeoutAbort } from './errors.js';
 import { summarizeErrorBody } from './error-detail.js';
 
 /**
@@ -127,6 +127,7 @@ export class AuthManager {
 
     // Basic auth header for the token endpoint
     const basicAuth = Buffer.from('public-client:public').toString('base64');
+    const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
     try {
       const response = await fetch(tokenUrl, {
@@ -136,6 +137,8 @@ export class AuthManager {
           Authorization: `Basic ${basicAuth}`,
         },
         body: body.toString(),
+        // Also covers reading the response body below.
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (!response.ok) {
@@ -170,6 +173,13 @@ export class AuthManager {
     } catch (error) {
       if (error instanceof DattoRmmAuthenticationError) {
         throw error;
+      }
+      if (isTimeoutAbort(error)) {
+        throw new DattoRmmAuthenticationError(
+          `Failed to acquire token: the token request timed out after ${timeoutMs} ms`,
+          0,
+          error
+        );
       }
       throw new DattoRmmAuthenticationError(
         `Failed to acquire token: ${error instanceof Error ? error.message : 'Unknown error'}`,
