@@ -2,7 +2,7 @@
  * HTTP layer for the Datto RMM API
  */
 
-import type { ResolvedConfig } from './config.js';
+import { DEFAULT_TIMEOUT_MS, type ResolvedConfig } from './config.js';
 import type { AuthManager } from './auth.js';
 import type { RateLimiter } from './rate-limiter.js';
 import { summarizeErrorBody } from './error-detail.js';
@@ -14,6 +14,8 @@ import {
   DattoRmmIpBlockedError,
   DattoRmmForbiddenError,
   DattoRmmServerError,
+  DattoRmmTimeoutError,
+  isTimeoutAbort,
 } from './errors.js';
 
 /** Wait reported for a 429 without Retry-After: Datto counts requests over a rolling 60 s window. */
@@ -82,10 +84,44 @@ export class HttpClient {
   }
 
   /**
-   * Make a request to a full URL (for pagination)
+   * Make a request to a full URL (for pagination).
+   *
+   * The URL comes from an API response (`pageDetails.nextPageUrl`), so it is
+   * only followed when it points at the configured API origin: the bearer
+   * token is never sent to another host, whatever a response says.
    */
   async requestUrl<T>(url: string): Promise<T> {
-    return this.executeRequest<T>(url, 'GET', undefined, false);
+    return this.executeRequest<T>(this.sameOriginUrl(url), 'GET', undefined, false);
+  }
+
+  /**
+   * Returns `url` if it is on the configured API origin (scheme, host and
+   * port), and throws otherwise. A relative URL is resolved against the API
+   * URL. One difference is repaired rather than refused: a plain-http URL
+   * for the same host, when the API URL is https, is followed over https, so
+   * the token still only goes to the configured origin and never in clear.
+   */
+  private sameOriginUrl(url: string): string {
+    const base = new URL(this.config.apiUrl);
+    let target: URL;
+    try {
+      target = new URL(url, base);
+    } catch {
+      throw new DattoRmmError('Refusing to follow a pagination URL that is not a valid URL');
+    }
+    if (target.origin === base.origin) {
+      return target.href;
+    }
+    if (base.protocol === 'https:' && target.protocol === 'http:') {
+      const upgraded = new URL(target.href);
+      upgraded.protocol = 'https:';
+      if (upgraded.origin === base.origin) {
+        return upgraded.href;
+      }
+    }
+    throw new DattoRmmError(
+      `Refusing to follow a pagination URL outside the configured API origin ${base.origin} (got ${target.origin})`
+    );
   }
 
   /**
@@ -118,24 +154,55 @@ export class HttpClient {
     // this request was sent.
     const rateLimitGeneration = this.rateLimiter.currentRateLimitGeneration();
 
-    // Make the request
-    const response = await fetch(url, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    // Make the request. The timeout applies to this one request, from
+    // sending it to the end of reading its body in handleResponse. A retry
+    // made from there is a new request with its own timeout.
+    const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
 
-    // Handle the response
-    return this.handleResponse<T>(
-      response,
-      url,
-      method,
-      body,
-      skipAuth,
-      retryCount,
-      isRetryAfter401,
-      rateLimitGeneration
-    );
+      // Handle the response
+      return await this.handleResponse<T>(
+        response,
+        url,
+        method,
+        body,
+        skipAuth,
+        retryCount,
+        isRetryAfter401,
+        rateLimitGeneration
+      );
+    } catch (error) {
+      // Only this request's own timeout signal rejects with a TimeoutError: a
+      // retry made by handleResponse reports its timeout as a
+      // DattoRmmTimeoutError, and a token refresh as an authentication error.
+      if (isTimeoutAbort(error)) {
+        throw new DattoRmmTimeoutError(this.timeoutMessage(method, url, timeoutMs), timeoutMs);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Message for a timed-out request. Names the path only (no query string).
+   */
+  private timeoutMessage(method: string, url: string, timeoutMs: number): string {
+    let path = url;
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      // Keep the URL as given.
+    }
+    const outcome =
+      method === 'GET'
+        ? ''
+        : ' Outcome unknown: Datto RMM may have received the request and acted on it. Check in Datto RMM before retrying.';
+    return `Datto RMM ${method} ${path} timed out after ${timeoutMs} ms. Not retried.${outcome}`;
   }
 
   /**

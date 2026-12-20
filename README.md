@@ -66,8 +66,15 @@ const client = new DattoRmmClient({
     windowMs: 60000,
     throttleThreshold: 0.8,
   },
+
+  // Optional: longest one HTTP request may take, in milliseconds (default 30000)
+  timeoutMs: 30000,
 });
 ```
+
+A request (API call or token request) that gets no complete response within `timeoutMs` fails and is never retried. An API call throws `DattoRmmTimeoutError`; for a request that changes something (`POST`, `PUT`, `DELETE`) the outcome is then unknown, so check in Datto RMM before sending it again. A token request that times out throws `DattoRmmAuthenticationError`.
+
+When paging (`listAll()` and similar), the client follows the `nextPageUrl` the API returns only if it is on the configured API origin; any other URL is refused with a `DattoRmmError`, so the access token is never sent to another host.
 
 ## Platform URLs
 

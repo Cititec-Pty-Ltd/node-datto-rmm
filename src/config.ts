@@ -68,6 +68,11 @@ export const DEFAULT_RATE_LIMIT_CONFIG: RateLimitConfig = {
 };
 
 /**
+ * Default request timeout in milliseconds (30 seconds)
+ */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/**
  * Configuration for the Datto RMM client
  */
 export interface DattoRmmConfig {
@@ -83,6 +88,13 @@ export interface DattoRmmConfig {
   timestamps?: TimestampFormat;
   /** Rate limiting configuration */
   rateLimit?: Partial<RateLimitConfig>;
+  /**
+   * Longest a single HTTP request (API call or token request) may take, in
+   * milliseconds, including reading the response body (default: 30000).
+   * A request that takes longer fails with DattoRmmTimeoutError and is not
+   * retried. Must be a positive, finite number.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -94,6 +106,8 @@ export interface ResolvedConfig {
   apiUrl: string;
   timestamps: TimestampFormat;
   rateLimit: RateLimitConfig;
+  /** Request timeout in milliseconds; DEFAULT_TIMEOUT_MS when absent */
+  timeoutMs?: number;
 }
 
 /**
@@ -110,6 +124,11 @@ export function resolveConfig(config: DattoRmmConfig): ResolvedConfig {
     throw new Error('Either platform or apiUrl must be provided');
   }
 
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('timeoutMs must be a positive number of milliseconds');
+  }
+
   return {
     apiKey: config.apiKey,
     apiSecretKey: config.apiSecretKey,
@@ -119,5 +138,6 @@ export function resolveConfig(config: DattoRmmConfig): ResolvedConfig {
       ...DEFAULT_RATE_LIMIT_CONFIG,
       ...config.rateLimit,
     },
+    timeoutMs,
   };
 }
