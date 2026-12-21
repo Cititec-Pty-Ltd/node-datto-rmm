@@ -50,13 +50,17 @@ describe('timeoutMs configuration', () => {
     expect(resolveConfig({ apiKey: 'k', apiSecretKey: 's', platform: 'merlot' }).timeoutMs).toBe(30_000);
   });
 
+  it('accepts the largest value Node timers handle', () => {
+    expect(resolveConfig({ apiKey: 'k', apiSecretKey: 's', platform: 'merlot', timeoutMs: 2_147_483_647 }).timeoutMs).toBe(2_147_483_647);
+  });
+
   it('uses a custom value', () => {
     expect(resolveConfig({ apiKey: 'k', apiSecretKey: 's', platform: 'merlot', timeoutMs: 5000 }).timeoutMs).toBe(
       5000
     );
   });
 
-  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('rejects %s', timeoutMs => {
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5, 2_147_483_648, 4_294_967_296])('rejects %s', timeoutMs => {
     expect(() => resolveConfig({ apiKey: 'k', apiSecretKey: 's', platform: 'merlot', timeoutMs })).toThrow(
       /timeoutMs/
     );
