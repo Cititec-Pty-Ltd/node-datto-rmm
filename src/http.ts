@@ -223,7 +223,18 @@ export class HttpClient {
     // in a catch throws "Body is unusable: Body has already been read",
     // which masked the real (often non-JSON, e.g. WAF/proxy HTML) response
     // (connectwise-automate-mcp#54).
-    const rawBody = await response.text();
+    // A 429, or a 403 soon after one, is known from its status alone. If its
+    // body cannot be read in time (or at all), still report it and update the
+    // rate limiter, so the caller learns how long to wait.
+    const isRateLimitStatus =
+      response.status === 429 || (response.status === 403 && this.rateLimiter.wasRecentlyRateLimited());
+    let rawBody: string;
+    try {
+      rawBody = await response.text();
+    } catch (error) {
+      if (!isRateLimitStatus) throw error;
+      rawBody = '(response body could not be read)';
+    }
     let parsedBody: unknown;
     let bodyIsJson = false;
     try {
@@ -285,7 +296,7 @@ export class HttpClient {
         // Distinguish between IP block (rate limit) and permission denied.
         // Datto blocks the source IP with a 403 when calls continue after a
         // 429, so a 403 shortly after a 429 is treated as that block too.
-        if (this.isIpBlockResponse(responseBody) || this.rateLimiter.wasRecentlyRateLimited()) {
+        if (isRateLimitStatus || this.isIpBlockResponse(responseBody) || this.rateLimiter.wasRecentlyRateLimited()) {
           this.rateLimiter.handleIpBlock();
           const cooldownMs = this.config.rateLimit.ipBlockCooldownMs;
           throw new DattoRmmIpBlockedError(
