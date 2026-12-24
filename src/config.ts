@@ -98,8 +98,10 @@ export interface DattoRmmConfig {
   /**
    * Longest a single HTTP request (API call or token request) may take, in
    * milliseconds, including reading the response body (default: 30000).
-   * A request that takes longer fails with DattoRmmTimeoutError and is not
-   * retried. Must be a whole number from 1 to 2147483647 (MAX_TIMEOUT_MS).
+   * An API call that takes longer fails with DattoRmmTimeoutError, a token
+   * request with DattoRmmAuthenticationError. Neither is retried. A 429, or a
+   * 403 soon after one, is still reported as such if only its body is late.
+   * Must be a whole number from 1 to 2147483647 (MAX_TIMEOUT_MS).
    */
   timeoutMs?: number;
 }

@@ -11,7 +11,13 @@ import { HttpClient } from '../../src/http.js';
 import { AuthManager } from '../../src/auth.js';
 import { RateLimiter } from '../../src/rate-limiter.js';
 import { DattoRmmClient } from '../../src/client.js';
-import { DattoRmmAuthenticationError, DattoRmmError, DattoRmmTimeoutError } from '../../src/errors.js';
+import {
+  DattoRmmAuthenticationError,
+  DattoRmmError,
+  DattoRmmIpBlockedError,
+  DattoRmmRateLimitError,
+  DattoRmmTimeoutError,
+} from '../../src/errors.js';
 import {
   DEFAULT_RATE_LIMIT_CONFIG,
   DEFAULT_TIMEOUT_MS,
@@ -200,5 +206,46 @@ describe('AuthManager token request timeout', () => {
     expect(error).toBeInstanceOf(DattoRmmAuthenticationError);
     expect((error as Error).message).toBe('Failed to acquire token: the token request timed out after 50 ms');
     expect(requests).toBe(1);
+  });
+});
+
+describe('rate-limit replies whose body never finishes', () => {
+  const stubStalled = (replies: Array<{ status: number; headers?: Record<string, string> }>) => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
+      const { status, headers } = replies[fetchMock.mock.calls.length - 1] ?? { status: 500 };
+      const stalled = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        },
+      });
+      return new Response(stalled, { status, headers });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('still reports a 429 with its Retry-After, then a 403 as the IP block, and refuses the next call locally', async () => {
+    const fetchMock = stubStalled([{ status: 429, headers: { 'retry-after': '7' } }, { status: 403 }]);
+    const client = makeHttpClient(makeConfig(50));
+
+    const limited = await client.request('/account').catch((e: unknown) => e);
+    expect(limited).toBeInstanceOf(DattoRmmRateLimitError);
+    expect((limited as DattoRmmRateLimitError).retryAfter).toBe(7000);
+
+    const blocked = await client.request('/account').catch((e: unknown) => e);
+    expect(blocked).toBeInstanceOf(DattoRmmIpBlockedError);
+
+    await expect(client.request('/account')).rejects.toBeInstanceOf(DattoRmmIpBlockedError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a stalled 403 without a recent 429 as a timeout', async () => {
+    stubStalled([{ status: 403 }]);
+    await expect(makeHttpClient(makeConfig(50)).request('/account')).rejects.toBeInstanceOf(DattoRmmTimeoutError);
   });
 });

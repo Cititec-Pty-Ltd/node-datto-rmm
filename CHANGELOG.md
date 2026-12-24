@@ -3,7 +3,7 @@
 ### Security
 
 - Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).
-- Requests now time out. Every `fetch` (API calls and the token request) carries `AbortSignal.timeout`, 30 s by default and configurable with the new `timeoutMs` client option. A timed-out API call throws the new `DattoRmmTimeoutError` and is never retried; for a write the message says the outcome is unknown. A timed-out token request throws `DattoRmmAuthenticationError`.
+- Requests now time out. Every `fetch` (API calls and the token request) carries `AbortSignal.timeout`, 30 s by default and configurable with the new `timeoutMs` client option. A timed-out API call throws the new `DattoRmmTimeoutError` and is never retried; for a write the message says the outcome is unknown. A timed-out token request throws `DattoRmmAuthenticationError`. A 429, or a 403 soon after one, is still reported with its wait when only its body is late.
 - A pagination URL (`pageDetails.nextPageUrl`) is only followed on the configured API origin. Any other URL is refused with a `DattoRmmError` before a request is made, so the bearer token is never sent to another host. A plain-http URL for the same host is followed over https.
 
 ### Fixed
